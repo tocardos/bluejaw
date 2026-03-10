@@ -1,0 +1,1636 @@
+<!DOCTYPE html>
+<html>
+<head>
+<title>Ubertooth Monitor</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.0.1/socket.io.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.0/chart.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/chartjs-plugin-zoom/1.2.1/chartjs-plugin-zoom.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/hammerjs/2.0.8/hammer.min.js"></script>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Exo+2:wght@300;400;600&display=swap');
+*{box-sizing:border-box}
+body{font-family:'Exo 2',sans-serif;background:#0a0e17;color:#c8d8e8;margin:0;padding:0}
+
+/* ── TOP BAR ── */
+.topbar{
+  display:flex;align-items:center;justify-content:space-between;
+  background:#080c14;border-bottom:1px solid #1a2840;
+  padding:10px 24px;position:sticky;top:0;z-index:100;
+}
+.topbar-title{font-size:0.9rem;letter-spacing:.15em;text-transform:uppercase;color:#3ab4d8;font-weight:600}
+.topbar-controls{display:flex;align-items:center;gap:12px}
+
+/* ── UBERTOOTH STATUS PILL ── */
+.ub-pill{
+  display:inline-flex;align-items:center;gap:7px;
+  border:1px solid #1a3050;border-radius:20px;
+  padding:4px 12px;font-family:'Share Tech Mono',monospace;font-size:0.72rem;
+  transition:border-color .2s;
+}
+.ub-pill.running{border-color:#2ecc71;color:#2ecc71}
+.ub-pill.stopped{border-color:#e74c3c;color:#e74c3c}
+.ub-dot{width:7px;height:7px;border-radius:50%;flex-shrink:0}
+.ub-pill.running .ub-dot{background:#2ecc71;box-shadow:0 0 6px #2ecc71;animation:pulse 2s infinite}
+.ub-pill.stopped .ub-dot{background:#e74c3c}
+
+/* ── ALERT BADGE ── */
+.alert-badge{
+  position:relative;cursor:pointer;
+  display:inline-flex;align-items:center;gap:6px;
+  border:1px solid #1a3050;border-radius:20px;padding:4px 12px;
+  font-family:'Share Tech Mono',monospace;font-size:0.72rem;color:#4a8ab0;
+  transition:all .15s;
+}
+.alert-badge:hover{border-color:#e74c3c;color:#e74c3c}
+.alert-badge.has-alerts{border-color:#e74c3c;color:#e74c3c;animation:alertPulse 2s infinite}
+@keyframes alertPulse{0%,100%{box-shadow:0 0 0 0 rgba(231,76,60,.4)}50%{box-shadow:0 0 0 6px rgba(231,76,60,0)}}
+.badge-count{
+  background:#e74c3c;color:#fff;border-radius:10px;
+  font-size:0.65rem;padding:1px 5px;min-width:16px;text-align:center;
+}
+
+/* ── TABS ── */
+.tabs{display:flex;gap:0;border-bottom:1px solid #1a2840;background:#080c14;padding:0 24px}
+.tab{
+  padding:10px 20px;font-size:0.75rem;letter-spacing:.1em;text-transform:uppercase;
+  cursor:pointer;border-bottom:2px solid transparent;color:#4a6a8a;
+  transition:all .15s;font-family:'Exo 2',sans-serif;font-weight:600;
+}
+.tab:hover{color:#8ab4d8}
+.tab.active{color:#00b4d8;border-bottom-color:#00b4d8}
+
+/* ── MAIN ── */
+.main{padding:20px 24px;max-width:1400px;margin:auto}
+.tab-panel{display:none}.tab-panel.active{display:block}
+
+/* ── SECTION ── */
+.section{
+  background:#0f1520;padding:18px 20px;border-radius:6px;
+  border:1px solid #1a2840;box-shadow:0 0 30px rgba(0,160,220,.04);
+  margin-bottom:20px;
+}
+.section.wf-section{border-color:#0e3050;box-shadow:0 0 40px rgba(0,180,255,.06)}
+.sh{
+  margin:0 0 14px;color:#3ab4d8;font-weight:300;font-size:.82rem;
+  letter-spacing:.12em;text-transform:uppercase;
+  border-bottom:1px solid #1a2840;padding-bottom:10px;
+  display:flex;justify-content:space-between;align-items:center;
+}
+
+/* ── CONTROL ROW ── */
+.ctrl-row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:14px}
+.btn{
+  background:none;border:1px solid #1a3050;border-radius:3px;
+  color:#4a8ab0;cursor:pointer;font-family:'Exo 2',sans-serif;
+  font-size:.75rem;padding:5px 14px;transition:all .15s;white-space:nowrap;
+}
+.btn:hover{border-color:#00b4d8;color:#00b4d8}
+.btn.danger{border-color:#7a2020;color:#c04040}
+.btn.danger:hover{border-color:#e74c3c;color:#e74c3c}
+.btn.success{border-color:#1a5a30;color:#2ecc71}
+.btn.success:hover{border-color:#2ecc71;background:rgba(46,204,113,.08)}
+.btn.active{border-color:#00b4d8;color:#00b4d8;background:rgba(0,180,216,.08)}
+.btn:disabled{opacity:.35;cursor:default}
+
+.interval-group{display:flex;align-items:center;gap:6px;font-family:'Share Tech Mono',monospace;font-size:.75rem;color:#4a6a8a}
+.interval-group input{
+  width:52px;background:#0a1220;border:1px solid #1a3050;border-radius:3px;
+  color:#c8d8e8;font-family:'Share Tech Mono',monospace;font-size:.75rem;
+  padding:4px 6px;outline:none;text-align:center;
+}
+.interval-group input:focus{border-color:#00b4d8}
+
+/* ── WATERFALL ── */
+.wf-wrap{position:relative;width:100%;height:240px}
+#wfCanvas{display:block;width:100%;height:100%;image-rendering:pixelated}
+#wfOverlay{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.freq-label{
+  display:flex;justify-content:space-between;
+  font-family:'Share Tech Mono',monospace;font-size:.65rem;color:#2a5070;
+  margin-top:4px;padding:0 2px;
+}
+
+/* ── SENSOR PANEL ── */
+.sensor-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:16px}
+.sensor-field{display:flex;flex-direction:column;gap:4px}
+.sensor-label{font-size:.68rem;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:#4a8ab0}
+.sensor-value{font-family:'Share Tech Mono',monospace;font-size:.82rem}
+.sensor-input{
+  background:#0a1220;border:1px solid #1a3050;border-radius:3px;
+  color:#c8d8e8;font-family:'Share Tech Mono',monospace;font-size:.82rem;
+  padding:5px 8px;outline:none;transition:border-color .2s;width:100%;
+}
+.sensor-input:focus{border-color:#00b4d8}
+.gps-status{display:inline-flex;align-items:center;gap:6px;font-family:'Share Tech Mono',monospace;font-size:.78rem}
+.gps-dot{width:8px;height:8px;border-radius:50%;flex-shrink:0}
+.gps-dot.fix{background:#2ecc71;box-shadow:0 0 6px #2ecc71}
+.gps-dot.no-fix{background:#e74c3c}
+.gps-dot.off{background:#444}
+.coord-row{display:flex;gap:8px;align-items:center}
+.coord-row .sensor-input{flex:1}
+.map-link{font-family:'Share Tech Mono',monospace;font-size:.72rem;color:#2a6a9a;text-decoration:none;display:inline-flex;align-items:center;gap:4px;margin-top:2px}
+.map-link:hover{color:#00b4d8}
+
+/* ── TABLE SHARED ── */
+.table-wrap{overflow-x:auto}
+table{width:100%;border-collapse:collapse;margin-top:10px}
+th,td{
+  padding:9px 11px;text-align:left;border-bottom:1px solid #141e2e;
+  font-family:'Share Tech Mono',monospace;font-size:.8rem;white-space:nowrap;
+}
+th{
+  background:#0c1220;color:#4a8ab0;font-family:'Exo 2',sans-serif;
+  font-size:.7rem;font-weight:600;letter-spacing:.08em;text-transform:uppercase;user-select:none;
+}
+th.sortable{cursor:pointer}th.sortable:hover{color:#7ac8e0}
+th.sort-asc::after{content:' ▲';font-size:.6rem;color:#00b4d8}
+th.sort-desc::after{content:' ▼';font-size:.6rem;color:#00b4d8}
+tr:hover{background:#111c2c}
+tr.whitelisted{background:rgba(46,204,113,.04)}
+tr.selected{background:rgba(0,180,216,.07)!important;outline:1px solid rgba(0,180,216,.2)}
+
+.text-input{
+  background:transparent;border:none;border-bottom:1px solid transparent;
+  color:#c8d8e8;font-family:'Share Tech Mono',monospace;font-size:.8rem;
+  width:120px;padding:1px 2px;transition:border-color .2s;outline:none;
+}
+.text-input:focus{border-bottom-color:#00b4d8}
+.text-input::placeholder{color:#2a4a6a}
+
+.wl-btn{
+  background:none;border:1px solid #1a3a5a;border-radius:3px;color:#3a6a4a;
+  cursor:pointer;font-size:.68rem;padding:2px 6px;font-family:'Exo 2',sans-serif;transition:all .15s;
+}
+.wl-btn:hover{border-color:#2ecc71;color:#2ecc71}
+.wl-btn.active{border-color:#2ecc71;color:#2ecc71;background:rgba(46,204,113,.1)}
+
+.table-footer{
+  display:flex;align-items:center;justify-content:space-between;
+  flex-wrap:wrap;gap:10px;margin-top:12px;
+  font-family:'Share Tech Mono',monospace;font-size:.72rem;color:#2a5070;
+}
+.pager{display:flex;align-items:center;gap:3px}
+.pg-btn{
+  background:none;border:1px solid #1a3050;border-radius:3px;color:#4a8ab0;
+  cursor:pointer;font-family:'Share Tech Mono',monospace;font-size:.7rem;
+  padding:3px 7px;transition:all .15s;min-width:26px;
+}
+.pg-btn:hover:not(:disabled){border-color:#00b4d8;color:#00b4d8}
+.pg-btn.active{border-color:#00b4d8;color:#00b4d8;background:rgba(0,180,216,.08)}
+.pg-btn:disabled{opacity:.3;cursor:default}
+.filter-toggle{
+  background:none;border:1px solid #1a3050;border-radius:3px;color:#4a8ab0;
+  cursor:pointer;font-family:'Exo 2',sans-serif;font-size:.68rem;padding:3px 8px;transition:all .15s;
+}
+.filter-toggle:hover{border-color:#ffaa00;color:#ffaa00}
+.filter-toggle.active{border-color:#ffaa00;color:#ffaa00;background:rgba(255,170,0,.08)}
+
+
+
+        /* ── DETECTOR BADGES ── */
+        .det-badge{font-size:.65rem;border-radius:3px;padding:1px 6px;border:1px solid;margin-right:3px;white-space:nowrap}
+        .det-badge.night_burst{border-color:#9b59b6;color:#9b59b6}
+        .det-badge.new_device_night{border-color:#8e44ad;color:#8e44ad}
+        .det-badge.spike{border-color:#e67e22;color:#e67e22}
+        .det-badge.periodic{border-color:#e74c3c;color:#e74c3c}
+        .det-badge.high_hop{border-color:#3498db;color:#3498db}
+        .event-count-badge{
+            display:inline-block;background:rgba(231,76,60,.15);border:1px solid #e74c3c;
+            border-radius:10px;color:#e74c3c;font-size:.65rem;padding:1px 6px;cursor:pointer;
+        }
+        .event-count-badge.zero{background:none;border-color:#1a3050;color:#2a5070;cursor:default}
+        /* ── SEARCH BAR ── */
+        .search-wrap{position:relative;display:flex;align-items:center;margin-bottom:10px}
+        .search-input{width:100%;background:#0a1220;border:1px solid #1a3050;border-radius:4px;color:#c8d8e8;font-family:'Share Tech Mono',monospace;font-size:.82rem;padding:7px 34px 7px 32px;outline:none;transition:border-color .2s}
+        .search-input:focus{border-color:#00b4d8}
+        .search-input::placeholder{color:#2a4a6a}
+        .search-icon{position:absolute;left:10px;color:#2a5070;font-size:.85rem;pointer-events:none}
+        .search-clear{position:absolute;right:8px;color:#2a5070;cursor:pointer;font-size:.85rem;line-height:1;padding:2px 4px;display:none;background:none;border:none}
+        .search-clear:hover{color:#00b4d8}
+        .search-clear.visible{display:block}
+
+        /* ── UAP STATES ── */
+.uap-cached{border-bottom:1px dashed #4a8ab0;color:#4a8ab0;cursor:help}
+.uap-conflict{border-bottom:2px solid #e74c3c;color:#e74c3c;font-weight:bold;cursor:help}
+.xref-conflict{border-bottom:2px solid #e74c3c;color:#e74c3c;cursor:help}
+
+/* ── SCAN STATUS ── */
+.scan-pill{
+  display:inline-flex;align-items:center;gap:7px;
+  border:1px solid #1a3050;border-radius:20px;padding:4px 12px;
+  font-family:'Share Tech Mono',monospace;font-size:.72rem;color:#4a8ab0;
+}
+.scan-pill.running{border-color:#ffaa00;color:#ffaa00}
+.scan-dot{width:7px;height:7px;border-radius:50%;background:#444;flex-shrink:0}
+.scan-pill.running .scan-dot{background:#ffaa00;box-shadow:0 0 6px #ffaa00;animation:pulse 1s infinite}
+
+/* ── ALERTS ── */
+.alert-row{border-left:3px solid #444;padding:8px 12px;margin-bottom:6px;border-radius:0 4px 4px 0;background:#0c1220;display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
+.alert-row.critical{border-left-color:#e74c3c;background:rgba(231,76,60,.05)}
+.alert-row.warning{border-left-color:#ffaa00;background:rgba(255,170,0,.04)}
+.alert-row.info{border-left-color:#00b4d8;background:rgba(0,180,216,.03)}
+.alert-meta{font-family:'Share Tech Mono',monospace;font-size:.68rem;color:#2a5070;white-space:nowrap}
+.alert-msg{font-family:'Share Tech Mono',monospace;font-size:.75rem;flex:1}
+.alert-badge-tag{font-size:.65rem;border-radius:3px;padding:1px 5px;border:1px solid;margin-right:4px}
+.alert-badge-tag.critical{border-color:#e74c3c;color:#e74c3c}
+.alert-badge-tag.warning{border-color:#ffaa00;color:#ffaa00}
+.alert-badge-tag.info{border-color:#00b4d8;color:#00b4d8}
+
+/* ── L2PING ── */
+.ping-output{
+  background:#060a10;border:1px solid #1a2840;border-radius:4px;
+  font-family:'Share Tech Mono',monospace;font-size:.78rem;color:#a0c8d8;
+  padding:10px;min-height:80px;max-height:200px;overflow-y:auto;
+  white-space:pre;margin-top:10px;
+}
+
+/* ── ACTION BAR ── */
+.action-bar{
+  display:flex;flex-wrap:wrap;align-items:center;gap:8px;
+  padding:8px 12px;background:#0c1220;border-radius:4px;margin-bottom:12px;
+  border:1px solid #1a2840;
+}
+.sel-count{font-family:'Share Tech Mono',monospace;font-size:.72rem;color:#4a6a8a;min-width:80px}
+
+/* ── TOAST ── */
+#toastContainer{position:fixed;bottom:24px;right:24px;display:flex;flex-direction:column;gap:8px;z-index:9999;pointer-events:none}
+.toast{background:#1a0a0a;border:1px solid #e74c3c;border-radius:5px;color:#f0c0c0;font-family:'Share Tech Mono',monospace;font-size:.76rem;padding:10px 14px;max-width:340px;box-shadow:0 4px 20px rgba(231,76,60,.3);animation:toastIn .2s ease,toastOut .4s ease 4.6s forwards;pointer-events:all}
+.toast.info{border-color:#00b4d8;color:#a0d8f0;background:#0a1420}
+.toast-title{font-weight:bold;margin-bottom:3px}
+.toast.critical .toast-title{color:#e74c3c}
+.toast.info .toast-title{color:#00b4d8}
+@keyframes toastIn{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
+@keyframes toastOut{from{opacity:1}to{opacity:0}}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.4}}
+
+.status-dot{width:7px;height:7px;border-radius:50%;background:#2ecc71;display:inline-block;margin-right:6px;box-shadow:0 0 6px #2ecc71;animation:pulse 2s infinite}
+.last-update{font-family:'Share Tech Mono',monospace;font-size:.68rem;color:#2a5070}
+</style>
+</head>
+<body>
+
+<div id="toastContainer"></div>
+
+<!-- TOP BAR -->
+<div class="topbar">
+  <span class="topbar-title">⬡ Ubertooth Monitor</span>
+  <div class="topbar-controls">
+    <div id="ubPill" class="ub-pill stopped">
+      <div class="ub-dot"></div>
+      <span id="ubLabel">Stopped</span>
+    </div>
+    <div id="scanPill" class="scan-pill">
+      <div class="scan-dot"></div>
+      <span id="scanLabel">Idle</span>
+    </div>
+    <div class="alert-badge" id="alertBadge" onclick="switchTab('alerts')">
+      ⚠ Alerts <span class="badge-count" id="alertCount">0</span>
+    </div>
+  </div>
+</div>
+
+<!-- TABS -->
+<div class="tabs">
+  <div class="tab active"  data-tab="sniff"  onclick="switchTab('sniff')">Sniff</div>
+  <div class="tab"         data-tab="scan"   onclick="switchTab('scan')">BT Scan</div>
+  <div class="tab"         data-tab="alerts" onclick="switchTab('alerts')">Alerts</div>
+  <div class="tab"         data-tab="behavior" onclick="switchTab('behavior')">Behavior</div>
+  <div class="tab"         data-tab="config" onclick="switchTab('config')">Config</div>
+</div>
+
+<div class="main">
+
+<!-- ══════════════════════════════════════════════════ SNIFF TAB -->
+<div class="tab-panel active" id="tab-sniff">
+
+  <!-- Waterfall -->
+  <div class="section wf-section">
+    <div class="sh">
+      <span><span class="status-dot"></span>Waterfall 2.402–2.480 GHz</span>
+      <span class="last-update" id="lastUpdate">—</span>
+    </div>
+    <div class="wf-wrap"><canvas id="wfCanvas"></canvas><canvas id="wfOverlay"></canvas></div>
+    <div class="freq-label">
+      <span>2402</span><span>2415</span><span>2428</span><span>2441</span>
+      <span>2454</span><span>2467</span><span>2480 MHz</span>
+    </div>
+  </div>
+
+  <!-- Sniff devices -->
+  <div class="section">
+    <div class="sh">
+      <span>Sniffed Devices</span>
+      <button class="filter-toggle" id="filterToggle" onclick="toggleSniffFilter()">Show noise</button>
+    </div>
+
+    <!-- Action bar (shown when rows selected) -->
+    <div class="action-bar" id="sniffActionBar">
+      <span class="sel-count" id="sniffSelCount">0 selected</span>
+      <button class="btn" onclick="exportSelected('sniff')">⬇ Export CSV</button>
+      <button class="btn" onclick="l2pingSelected('sniff')">⚡ l2ping</button>
+      <button class="btn danger" onclick="clearSniffSel()">✕ Clear</button>
+    </div>
+
+    <div class="search-wrap">
+      <span class="search-icon">⌕</span>
+      <input class="search-input" id="sniffSearch" placeholder="Search LAP, UAP, alias, location…"
+             oninput="onSniffSearch(this)" onkeydown="if(event.key==='Escape')clearSearch('sniff')">
+      <button class="search-clear" id="sniffSearchClear" onclick="clearSearch('sniff')">✕</button>
+    </div>
+    <div class="table-wrap">
+      <table id="devTable">
+        <thead><tr>
+          <th style="width:28px"><input type="checkbox" id="sniffSelAll" onchange="toggleSelectAll('sniff',this)"></th>
+          <th class="sortable" data-col="lap"        data-type="str">LAP</th>
+          <th class="sortable" data-col="uap"        data-type="str">UAP</th>
+          <th>Alias</th><th>Location</th><th>Whitelist</th>
+          <th class="sortable" data-col="role"       data-type="str">Role</th>
+          <th class="sortable" data-col="ch"         data-type="num">Ch</th>
+          <th class="sortable" data-col="rssi"       data-type="num">RSSI</th>
+          <th class="sortable" data-col="cfo"        data-type="num">Clk Off</th>
+          <th class="sortable sort-desc" data-col="packets" data-type="num">Packets</th>
+          <th class="sortable" data-col="first_seen" data-type="str">First</th>
+          <th class="sortable" data-col="last_seen"  data-type="str">Last</th>
+        </tr></thead>
+        <tbody id="tableBody"></tbody>
+      </table>
+    </div>
+    <div class="table-footer">
+      <span id="sniffInfo">—</span>
+      <div class="pager" id="sniffPager"></div>
+    </div>
+  </div>
+
+  <!-- l2ping output (sniff) -->
+  <div class="section" id="pingSection" style="display:none">
+    <div class="sh"><span>⚡ l2ping</span><div style="display:flex;gap:6px"><button class="btn danger" onclick="stopPing()">■ Stop</button><button class="btn danger" onclick="closePing()">✕</button></div></div>
+    <div id="pingTarget" style="font-family:'Share Tech Mono',monospace;font-size:.75rem;color:#4a6a8a;margin-bottom:6px"></div>
+    <div class="ping-output" id="pingOutput"></div>
+  </div>
+
+</div><!-- /sniff tab -->
+
+
+<!-- ══════════════════════════════════════════════════ SCAN TAB -->
+<div class="tab-panel" id="tab-scan">
+  <div class="section">
+    <div class="sh"><span>BT Scan Results</span></div>
+
+    <div class="ctrl-row">
+      <button class="btn success" id="scanStartBtn" onclick="startScan()">▶ Start Scan</button>
+      <div class="interval-group">
+        <span>Duration</span>
+        <input id="scanDuration" type="number" min="5" max="120" value="30"> s
+      </div>
+      <div style="flex:1"></div>
+      <span id="scanLastRun" style="font-family:'Share Tech Mono',monospace;font-size:.7rem;color:#2a5070"></span>
+    </div>
+
+    <div class="action-bar" id="scanActionBar">
+      <span class="sel-count" id="scanSelCount">0 selected</span>
+      <button class="btn" onclick="exportSelected('scan')">⬇ Export CSV</button>
+      <button class="btn" onclick="l2pingSelected('scan')">⚡ l2ping</button>
+      <button class="btn danger" onclick="clearScanSel()">✕ Clear</button>
+    </div>
+
+    <div class="search-wrap">
+      <span class="search-icon">⌕</span>
+      <input class="search-input" id="scanSearch" placeholder="Search MAC, name, UAP, alias, location…"
+             oninput="onScanSearch(this)" onkeydown="if(event.key==='Escape')clearSearch('scan')">
+      <button class="search-clear" id="scanSearchClear" onclick="clearSearch('scan')">✕</button>
+    </div>
+    <div class="table-wrap">
+      <table id="scanTable">
+        <thead><tr>
+          <th style="width:28px"><input type="checkbox" id="scanSelAll" onchange="toggleSelectAll('scan',this)"></th>
+          <th class="sortable" data-col="mac"        data-type="str">MAC</th>
+          <th class="sortable" data-col="name"       data-type="str">Name</th>
+          <th class="sortable" data-col="uap"        data-type="str">UAP</th>
+          <th class="sortable" data-col="lap"        data-type="str">LAP</th>
+          <th>Alias</th><th>Location</th><th>Whitelist</th>
+          <th class="sortable" data-col="rssi"       data-type="num">RSSI</th>
+          <th>Sniff link</th>
+          <th class="sortable" data-col="scan_count" data-type="num">Scans</th>
+          <th class="sortable" data-col="last_seen"  data-type="str">Last Seen</th>
+        </tr></thead>
+        <tbody id="scanBody"></tbody>
+      </table>
+    </div>
+    <div class="table-footer">
+      <span id="scanInfo">—</span>
+      <div class="pager" id="scanPager"></div>
+    </div>
+  </div>
+
+  <!-- l2ping output (scan) -->
+  <div class="section" id="pingSection2" style="display:none">
+    <div class="sh"><span>⚡ l2ping</span><div style="display:flex;gap:6px"><button class="btn danger" onclick="stopPing()">■ Stop</button><button class="btn danger" onclick="closePing2()">✕</button></div></div>
+    <div id="pingTarget2" style="font-family:'Share Tech Mono',monospace;font-size:.75rem;color:#4a6a8a;margin-bottom:6px"></div>
+    <div class="ping-output" id="pingOutput2"></div>
+  </div>
+</div><!-- /scan tab -->
+
+
+<!-- ══════════════════════════════════════════════════ ALERTS TAB -->
+<div class="tab-panel" id="tab-alerts">
+  <div class="section">
+    <div class="sh">
+      <span>Alerts &amp; Anomalies</span>
+      <div style="display:flex;gap:8px">
+        <button class="filter-toggle" id="alertsShowDismissed" onclick="toggleDismissed()">Show dismissed</button>
+        <button class="btn danger" onclick="dismissAll()">Dismiss all</button>
+      </div>
+    </div>
+    <div id="alertsList"></div>
+    <div id="alertsEmpty" style="font-family:'Share Tech Mono',monospace;font-size:.8rem;color:#2a5070;padding:20px 0;text-align:center">No alerts</div>
+  </div>
+</div>
+
+
+
+<!-- ══════════════════════════════════════════════════ BEHAVIOR TAB -->
+<div class="tab-panel" id="tab-behavior">
+
+  <!-- Summary table -->
+  <div class="section">
+    <div class="sh">
+      <span>Device Activity Summary</span>
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+        <div class="interval-group">
+          Window <input id="behaviorHours" type="number" min="1" max="168" value="24"> h
+        </div>
+        <div class="interval-group">
+          Min blocks <input id="behaviorMinBlocks" type="number" min="1" max="100" value="3">
+        </div>
+        <div class="interval-group">
+          Min pkts <input id="behaviorMinPkts" type="number" min="1" max="1000" value="15">
+        </div>
+        <div class="interval-group">
+          Min span <input id="behaviorMinSpan" type="number" min="0" max="3600" value="25"> s
+        </div>
+        <button class="btn" onclick="loadBehaviorSummary()">Refresh</button>
+      </div>
+    </div>
+    <div class="search-wrap">
+      <span class="search-icon">⌕</span>
+      <input class="search-input" id="behaviorSearch" placeholder="Search LAP, UAP, alias, location…"
+             oninput="onBehaviorSearch(this)" onkeydown="if(event.key==='Escape')clearBehaviorSearch()">
+      <button class="search-clear" id="behaviorSearchClear" onclick="clearBehaviorSearch()">✕</button>
+    </div>
+    <div class="table-wrap">
+      <table id="behaviorTable">
+        <thead><tr>
+          <th>LAP</th><th>UAP</th><th>Alias</th>
+          <th>Blocks</th><th>Packets</th><th>Avg RSSI</th>
+          <th>Span</th><th>Last Active</th><th>Events</th><th>Actions</th>
+        </tr></thead>
+        <tbody id="behaviorBody"></tbody>
+      </table>
+    </div>
+    <div class="table-footer">
+      <span id="behaviorInfo">—</span>
+      <div class="pager" id="behaviorPager"></div>
+    </div>
+  </div>
+
+  <!-- Timeline chart -->
+  <div class="section" id="timelineSection" style="display:none">
+    <div class="sh">
+      <span>Timeline: <span id="timelineLap" style="color:#c8d8e8;text-transform:none;letter-spacing:0"></span></span>
+      <div style="display:flex;gap:6px;align-items:center">
+        <div class="interval-group">
+          <input id="timelineHours" type="number" min="1" max="168" value="24"> h
+          <button class="btn" onclick="reloadTimeline()">Go</button>
+        </div>
+        <button class="btn danger" onclick="closeTimeline()">✕</button>
+      </div>
+    </div>
+    <canvas id="timelineChart" height="120"></canvas>
+  </div>
+
+  <!-- Heatmap -->
+  <div class="section" id="heatmapSection" style="display:none">
+    <div class="sh">
+      <span>Hour×Day Heatmap: <span id="heatmapLap" style="color:#c8d8e8;text-transform:none;letter-spacing:0"></span></span>
+      <button class="btn danger" onclick="closeHeatmap()">✕</button>
+    </div>
+    <canvas id="heatmapChart" height="180"></canvas>
+  </div>
+
+  <!-- Behavioral events -->
+  <div class="section">
+    <div class="sh">
+      <span>Behavioral Events</span>
+      <div style="display:flex;gap:8px">
+        <button class="filter-toggle" id="behaviorDismissToggle" onclick="toggleBehaviorDismissed()">Show dismissed</button>
+        <button class="btn danger" onclick="dismissAllBehavior()">Dismiss all</button>
+      </div>
+    </div>
+    <div id="behaviorEventsList"></div>
+    <div id="behaviorEventsEmpty" style="font-family:'Share Tech Mono',monospace;font-size:.8rem;color:#2a5070;padding:20px;text-align:center">No behavioral events yet</div>
+  </div>
+
+</div><!-- /behavior tab -->
+
+<!-- ══════════════════════════════════════════════════ CONFIG TAB -->
+<div class="tab-panel" id="tab-config">
+
+  <!-- Ubertooth Control -->
+  <div class="section">
+    <div class="sh"><span>Ubertooth Control</span></div>
+    <div class="ctrl-row">
+      <button class="btn success" id="ubStartBtn"   onclick="ubStart()">▶ Start</button>
+      <button class="btn danger"  id="ubStopBtn"    onclick="ubStop()">■ Stop</button>
+      <button class="btn"         id="ubRestartBtn" onclick="ubRestart()">↺ Restart</button>
+      <div style="flex:1"></div>
+      <span id="ubUptime" style="font-family:'Share Tech Mono',monospace;font-size:.72rem;color:#2a5070"></span>
+    </div>
+    <div class="ctrl-row">
+      <div class="interval-group">
+        Auto-restart every
+        <input id="ubRestartInterval" type="number" min="0" max="168" value="2"> h
+        <span style="color:#2a5070">(0 = disabled)</span>
+        <button class="btn" onclick="saveUbInterval()">Save</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Scan Schedule -->
+  <div class="section">
+    <div class="sh"><span>Scan Schedule</span></div>
+    <div class="ctrl-row">
+      <div class="interval-group">
+        Auto-scan every
+        <input id="scanInterval" type="number" min="0" max="168" value="2"> h
+        <span style="color:#2a5070">(0 = disabled)</span>
+        <button class="btn" onclick="saveScanInterval()">Save</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Sensor Position -->
+  <div class="section">
+    <div class="sh">
+      <span>Sensor Position</span>
+      <span id="sensorName" style="font-family:'Share Tech Mono',monospace;color:#c8d8e8;font-size:.8rem;text-transform:none;letter-spacing:0">—</span>
+    </div>
+    <div class="sensor-grid">
+      <div class="sensor-field">
+        <span class="sensor-label">GPS Status</span>
+        <div class="gps-status"><div class="gps-dot off" id="gpsDot"></div><span id="gpsStatus">—</span></div>
+        <span id="gpsTs" style="font-family:'Share Tech Mono',monospace;font-size:.68rem;color:#2a5070;margin-top:4px">—</span>
+      </div>
+      <div class="sensor-field">
+        <span class="sensor-label">Active Position</span>
+        <span class="sensor-value" id="activeLat">—</span>
+        <span class="sensor-value" id="activeLon">—</span>
+        <a class="map-link" id="mapLink" href="#" target="_blank" style="display:none">↗ Open in maps</a>
+      </div>
+      <div class="sensor-field">
+        <span class="sensor-label">Manual Override</span>
+        <div class="coord-row">
+          <input class="sensor-input" id="manLat" placeholder="Latitude"  type="number" step="any">
+          <input class="sensor-input" id="manLon" placeholder="Longitude" type="number" step="any">
+          <button class="btn" id="saveCoordBtn" onclick="saveManualCoords()">Save</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</div><!-- /config tab -->
+
+</div><!-- /main -->
+
+<script>
+// ══════════════════════════════════════════════════════════════════
+// TABS
+// ══════════════════════════════════════════════════════════════════
+function switchTab(name) {
+  document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t.dataset.tab === name));
+  document.querySelectorAll('.tab-panel').forEach(p => p.classList.toggle('active', p.id === 'tab-'+name));
+  if (name === 'alerts')   { pollAlerts(); }
+  if (name === 'behavior') { loadBehaviorSummary(); loadBehaviorEvents(); }
+}
+
+// ══════════════════════════════════════════════════════════════════
+// WATERFALL
+// ══════════════════════════════════════════════════════════════════
+const NUM_CH=79, WF_ROWS=200, ROW_HEIGHT=3;
+const wfBuf=[]; let wfHead=0;
+for(let i=0;i<WF_ROWS;i++){const r=new Float32Array(NUM_CH);r.fill(-999);wfBuf.push(r);}
+let prevCounts=null;
+
+const LUT=new Uint32Array(256);
+(function(){
+  LUT[0]=(255<<24)|(20<<16)|(10<<8)|8;
+  const stops=[{t:0,r:0,g:20,b:80},{t:.35,r:0,g:140,b:200},{t:.65,r:220,g:200,b:0},{t:.82,r:255,g:80,b:0},{t:1,r:255,g:0,b:0}];
+  for(let i=1;i<256;i++){
+    const n=(i-1)/254;
+    let lo=stops[0],hi=stops[stops.length-1];
+    for(let s=0;s<stops.length-1;s++) if(n>=stops[s].t&&n<=stops[s+1].t){lo=stops[s];hi=stops[s+1];break;}
+    const f=(n-lo.t)/(hi.t-lo.t||1);
+    LUT[i]=(255<<24)|(Math.round(lo.b+(hi.b-lo.b)*f)<<16)|(Math.round(lo.g+(hi.g-lo.g)*f)<<8)|Math.round(lo.r+(hi.r-lo.r)*f);
+  }
+})();
+function rssiToLut(r){return Math.max(1,Math.round(Math.max(0,Math.min(1,(r+100)/80))*255));}
+
+const wfCanvas=document.getElementById('wfCanvas'),wfCtx=wfCanvas.getContext('2d');
+const overlayEl=document.getElementById('wfOverlay'),overlayCtx=overlayEl.getContext('2d');
+let wfImg=null,overlayDevices=[];
+
+function resizeCanvases(){
+  const W=wfCanvas.parentElement.clientWidth,H=wfCanvas.parentElement.clientHeight;
+  wfCanvas.width=NUM_CH;wfCanvas.height=WF_ROWS;
+  wfCanvas.style.width=W+'px';wfCanvas.style.height=H+'px';
+  overlayEl.width=W;overlayEl.height=H;
+  wfImg=wfCtx.createImageData(NUM_CH,WF_ROWS);
+  drawWaterfall();
+}
+window.addEventListener('resize',resizeCanvases);
+
+function drawWaterfall(){
+  if(!wfImg)return;
+  const data=new Uint32Array(wfImg.data.buffer);
+  for(let row=0;row<WF_ROWS;row++){
+    const snap=wfBuf[(wfHead-row+WF_ROWS)%WF_ROWS],base=row*NUM_CH;
+    for(let ch=0;ch<NUM_CH;ch++) data[base+ch]=snap[ch]>-999?LUT[rssiToLut(snap[ch])]:LUT[0];
+  }
+  wfCtx.putImageData(wfImg,0,0);
+  drawOverlay();
+}
+function pushRow(activeCh){
+  for(let t=0;t<ROW_HEIGHT;t++){
+    wfHead=(wfHead+1)%WF_ROWS;
+    const row=wfBuf[wfHead];row.fill(-999);
+    activeCh.forEach((rssi,ch)=>{row[ch]=rssi;});
+  }
+  drawWaterfall();
+}
+function drawOverlay(){
+  const W=overlayEl.width,H=overlayEl.height;
+  overlayCtx.clearRect(0,0,W,H);
+  if(!overlayDevices.length)return;
+  const colW=W/NUM_CH;
+  overlayDevices.forEach(d=>{
+    const ch=parseInt(d.ch);if(isNaN(ch)||ch<0||ch>=NUM_CH)return;
+    const color=getLapColor(d.lap),x=ch*colW;
+    overlayCtx.save();overlayCtx.globalAlpha=.12;overlayCtx.fillStyle=color;
+    overlayCtx.fillRect(x,0,Math.max(colW,2),H);overlayCtx.restore();
+    overlayCtx.save();overlayCtx.globalAlpha=.9;overlayCtx.strokeStyle=color;overlayCtx.lineWidth=2;
+    overlayCtx.beginPath();overlayCtx.moveTo(x,0);overlayCtx.lineTo(x+colW,0);overlayCtx.stroke();overlayCtx.restore();
+    const label=d.alias||d.lap;
+    overlayCtx.save();overlayCtx.font='9px Share Tech Mono,monospace';
+    overlayCtx.fillStyle=color;overlayCtx.globalAlpha=.85;
+    overlayCtx.translate(x+colW/2,H-4);overlayCtx.rotate(-Math.PI/2);
+    overlayCtx.fillText(label,0,0);overlayCtx.restore();
+  });
+}
+
+// ══════════════════════════════════════════════════════════════════
+// HELPERS
+// ══════════════════════════════════════════════════════════════════
+const lapColors={};
+function getLapColor(lap){
+  if(!lapColors[lap]){let h=0;for(let i=0;i<lap.length;i++)h=lap.charCodeAt(i)+((h<<5)-h);lapColors[lap]=`hsl(${((h%360)+360)%360},65%,62%)`;}
+  return lapColors[lap];
+}
+function escHtml(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
+function fmtUptime(s){if(s==null)return'';const h=Math.floor(s/3600),m=Math.floor((s%3600)/60);return(h?h+'h ':'')+(m+'m');}
+function showToast(title,body,type='critical'){
+  const el=document.createElement('div');el.className='toast '+type;
+  el.innerHTML=`<div class="toast-title">${title}</div>${body}`;
+  document.getElementById('toastContainer').appendChild(el);
+  setTimeout(()=>el.remove(),5000);
+}
+
+// ══════════════════════════════════════════════════════════════════
+// SELECTION
+// ══════════════════════════════════════════════════════════════════
+const sniffSel=new Set(), scanSel=new Set();
+
+function toggleSelectAll(tbl,cb){
+  const sel=tbl==='sniff'?sniffSel:scanSel;
+  const body=document.getElementById(tbl==='sniff'?'tableBody':'scanBody');
+  body.querySelectorAll('tr[data-id]').forEach(tr=>{
+    const id=tr.dataset.id;
+    if(cb.checked){sel.add(id);tr.classList.add('selected');}
+    else{sel.delete(id);tr.classList.remove('selected');}
+  });
+  updateActionBar(tbl);
+}
+function toggleRowSel(tbl,id,tr){
+  const sel=tbl==='sniff'?sniffSel:scanSel;
+  if(sel.has(id)){sel.delete(id);tr.classList.remove('selected');}
+  else{sel.add(id);tr.classList.add('selected');}
+  updateActionBar(tbl);
+}
+function updateActionBar(tbl){
+  const sel=tbl==='sniff'?sniffSel:scanSel;
+  const bar=document.getElementById(tbl==='sniff'?'sniffActionBar':'scanActionBar');
+  const cnt=document.getElementById(tbl==='sniff'?'sniffSelCount':'scanSelCount');
+  cnt.textContent=sel.size+' selected';
+  bar.style.display=sel.size?'flex':'none';
+}
+function clearSniffSel(){sniffSel.clear();document.querySelectorAll('#tableBody tr.selected').forEach(r=>r.classList.remove('selected'));updateActionBar('sniff');document.getElementById('sniffSelAll').checked=false;}
+function clearScanSel(){scanSel.clear();document.querySelectorAll('#scanBody tr.selected').forEach(r=>r.classList.remove('selected'));updateActionBar('scan');document.getElementById('scanSelAll').checked=false;}
+
+// ══════════════════════════════════════════════════════════════════
+// L2PING
+// ══════════════════════════════════════════════════════════════════
+function l2pingSelected(tbl){
+  const sel = tbl==='sniff' ? sniffSel : scanSel;
+  if(!sel.size){ showToast('l2ping','Select a device first','info'); return; }
+  if(sel.size > 1){ showToast('l2ping','Select only one device for l2ping','info'); return; }
+
+  const id = [...sel][0];
+
+  if(tbl === 'sniff'){
+    const row = document.querySelector(`#tableBody tr[data-id="${id}"]`);
+    const uap = row?.dataset.uap?.toLowerCase();
+    if(!uap || uap==='ff' || uap==='--' || uap===''){
+      showToast('l2ping','UAP not yet resolved for this device — wait for ubertooth to capture it, or use the Scan tab','info');
+      return;
+    }
+    // Build MAC: 00:00:UAP:L1:L2:L3
+    const lap  = id;  // data-id is the LAP
+    const nap  = '0000';
+    const macParts = (nap+uap+lap).match(/.{2}/g);
+    const mac  = macParts.join(':').toUpperCase();
+    runPing({uap, lap, nap, mac_display: mac}, tbl);
+  } else {
+    // Scan tab: id is the full MAC
+    runPing({mac: id, mac_display: id}, tbl);
+  }
+}
+// Active EventSource handle — only one ping at a time
+let _activeES = null;
+
+function runPing(target, tbl){
+  // target: {mac, mac_display} for scan  |  {uap, lap, nap, mac_display} for sniff
+  const sec = tbl==='sniff' ? 'pingSection' : 'pingSection2';
+  const out = document.getElementById(tbl==='sniff' ? 'pingOutput' : 'pingOutput2');
+  const tgt = document.getElementById(tbl==='sniff' ? 'pingTarget' : 'pingTarget2');
+  document.getElementById(sec).style.display = 'block';
+  tgt.textContent = 'Target: ' + target.mac_display;
+  out.textContent = 'Connecting...\n';
+
+  // Close any existing stream
+  if(_activeES){ _activeES.close(); _activeES = null; }
+
+  // Step 1: POST to get a stream token
+  const body = target.mac
+    ? {mac: target.mac}
+    : {uap: target.uap, lap: target.lap, nap: target.nap};
+
+  fetch('/api/l2ping', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify(body)
+  })
+  .then(r => r.json())
+  .then(resp => {
+    if(!resp.ok || !resp.token){
+      out.textContent = '[error] ' + (resp.error || 'unknown error') + '\n';
+      return;
+    }
+    out.textContent = '';
+    // Step 2: open EventSource on the stream URL
+    const es = new EventSource('/api/l2ping/stream/' + resp.token);
+    _activeES = es;
+    es.onmessage = e => {
+      if(e.data === '[done]'){
+        out.textContent += '\n[complete]\n';
+        es.close(); _activeES = null;
+      } else {
+        out.textContent += e.data + '\n';
+      }
+      out.scrollTop = out.scrollHeight;
+    };
+    es.onerror = () => {
+      // SSE fires onerror on natural close too — only log if we didn't finish
+      if(_activeES){ out.textContent += '[stream closed]\n'; es.close(); _activeES = null; }
+    };
+  })
+  .catch(e => { out.textContent = '[fetch error] '+e+'\n'; });
+}
+function stopPing(){ if(_activeES){ _activeES.close(); _activeES=null; const o1=document.getElementById('pingOutput'),o2=document.getElementById('pingOutput2'); [o1,o2].forEach(o=>{if(o&&o.textContent)o.textContent+='\n[stopped]\n';}); } }
+function closePing(){stopPing();document.getElementById('pingSection').style.display='none';}
+function closePing2(){stopPing();document.getElementById('pingSection2').style.display='none';}
+
+// ══════════════════════════════════════════════════════════════════
+// EXPORT
+// ══════════════════════════════════════════════════════════════════
+async function exportSelected(tbl){
+  const sel=tbl==='sniff'?sniffSel:scanSel;
+  if(!sel.size)return;
+  const resp=await fetch('/api/export',{
+    method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({source:tbl,ids:[...sel]})
+  });
+  const blob=await resp.blob();
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(blob);a.download=`export_${tbl}.csv`;a.click();
+}
+
+// ══════════════════════════════════════════════════════════════════
+// SORT (sniff table)
+// ══════════════════════════════════════════════════════════════════
+let sortCol='packets',sortDir='desc';
+document.querySelectorAll('#devTable th.sortable').forEach(th=>{
+  th.addEventListener('click',()=>{
+    const col=th.dataset.col;
+    sortDir=(sortCol===col)?(sortDir==='asc'?'desc':'asc'):(th.dataset.type==='num'?'desc':'asc');
+    sortCol=col;
+    document.querySelectorAll('#devTable th.sortable').forEach(h=>h.classList.remove('sort-asc','sort-desc'));
+    th.classList.add(sortDir==='asc'?'sort-asc':'sort-desc');
+    if(lastDevices.length)patchTable(lastDevices);
+  });
+});
+function sortDevices(devs){
+  const type=document.querySelector(`#devTable th[data-col="${sortCol}"]`)?.dataset.type||'str';
+  return[...devs].sort((a,b)=>{
+    let av=a[sortCol]??'',bv=b[sortCol]??'';
+    if(type==='num'){av=parseFloat(av)||0;bv=parseFloat(bv)||0;}
+    else{av=String(av).toLowerCase();bv=String(bv).toLowerCase();}
+    return av<bv?(sortDir==='asc'?-1:1):av>bv?(sortDir==='asc'?1:-1):0;
+  });
+}
+
+// ══════════════════════════════════════════════════════════════════
+// UAP CELL
+// ══════════════════════════════════════════════════════════════════
+function uapCell(d){
+  if(d.uap_conflict) return`<span class="uap-conflict" title="⚠ Conflict: DB=${d.uap_db} / Live=${d.uap_live}">0x${d.uap_db} ⚠</span>`;
+  if(d.uap_cached)   return`<span class="uap-cached" title="Cached from DB — not yet seen this session">0x${d.uap_db}</span>`;
+  return`0x${d.uap_db}`;
+}
+
+// ══════════════════════════════════════════════════════════════════
+// SNIFF TABLE
+// ══════════════════════════════════════════════════════════════════
+let lastDevices=[], sniffPage=1, sniffShowAll=false;
+
+function toggleSniffFilter(){
+  sniffShowAll=!sniffShowAll;sniffPage=1;
+  const btn=document.getElementById('filterToggle');
+  btn.textContent=sniffShowAll?'Hide noise':'Show noise';
+  btn.classList.toggle('active',sniffShowAll);
+  pollDevices();
+}
+
+function patchTable(devices){
+  lastDevices=devices;
+  const sorted=sortDevices(devices),maxPkts=Math.max(1,...devices.map(d=>d.packets));
+  const tbody=document.getElementById('tableBody');
+  const existing={};tbody.querySelectorAll('tr[data-id]').forEach(tr=>{existing[tr.dataset.id]=tr;});
+  const newLaps=new Set(sorted.map(d=>d.lap));
+  Object.keys(existing).forEach(l=>{if(!newLaps.has(l))existing[l].remove();});
+
+  sorted.forEach((d,i)=>{
+    const color=getLapColor(d.lap),roleColor=d.role==='Master'?'#00d4ff':'#ffaa00';
+    const pct=Math.round((d.packets/maxPkts)*100);
+    const bar=`<div style="display:flex;align-items:center;gap:6px">
+      <div style="flex:1;height:4px;background:#0e2840;border-radius:2px;min-width:40px">
+        <div style="width:${pct}%;height:100%;background:${color};border-radius:2px;opacity:.75"></div>
+      </div>
+      <span style="min-width:38px;text-align:right">${d.packets.toLocaleString()}</span></div>`;
+    const sel=sniffSel.has(d.lap);
+
+    let tr=existing[d.lap];
+    if(!tr){
+      const tmp=document.createElement('tbody');
+      tmp.innerHTML=`<tr data-id="${d.lap}" data-uap="${escHtml(d.uap_db)}" class="${d.whitelisted?'whitelisted':''}${sel?' selected':''}" style="color:${color}">
+        <td><input type="checkbox" ${sel?'checked':''}></td>
+        <td>${d.lap}</td>
+        <td class="uap-td">${uapCell(d)}</td>
+        <td><input class="text-input alias-input" placeholder="label…" value="${escHtml(d.alias||'')}" data-field="alias" data-lap="${d.lap}" data-orig="${escHtml(d.alias||'')}"></td>
+        <td><input class="text-input location-input" placeholder="bedroom…" value="${escHtml(d.location||'')}" data-field="location" data-lap="${d.lap}" data-orig="${escHtml(d.location||'')}"></td>
+        <td><button class="wl-btn${d.whitelisted?' active':''}" data-lap="${d.lap}" data-wl="${d.whitelisted?1:0}">${d.whitelisted?'Listed ✓':'Whitelist'}</button></td>
+        <td style="color:${roleColor};font-weight:600">${d.role}</td>
+        <td>${d.ch}</td><td>${d.rssi}</td><td>${d.cfo}</td>
+        <td>${bar}</td>
+        <td style="color:#3a6a8a;font-size:.72rem">${d.first_seen||'—'}</td>
+        <td style="color:#3a6a8a;font-size:.72rem">${d.last_seen||'—'}</td>
+      </tr>`;
+      tr=tmp.firstChild;
+      // checkbox click
+      tr.querySelector('input[type=checkbox]').addEventListener('change',function(){toggleRowSel('sniff',d.lap,tr);this.checked=sniffSel.has(d.lap);});
+      tbody.appendChild(tr);existing[d.lap]=tr;
+    } else {
+      const cells=tr.querySelectorAll('td');
+      tr.dataset.uap=escHtml(d.uap_db);
+      cells[1].textContent=d.lap;
+      cells[2].innerHTML=uapCell(d);
+      const ai=cells[3].querySelector('.alias-input');
+      if(ai&&document.activeElement!==ai&&ai.dataset.orig!==escHtml(d.alias||'')){ai.value=d.alias||'';ai.dataset.orig=escHtml(d.alias||'');}
+      const li=cells[4].querySelector('.location-input');
+      if(li&&document.activeElement!==li&&li.dataset.orig!==escHtml(d.location||'')){li.value=d.location||'';li.dataset.orig=escHtml(d.location||'');}
+      const btn=cells[5].querySelector('.wl-btn');
+      if(btn){btn.dataset.wl=d.whitelisted?1:0;btn.className='wl-btn'+(d.whitelisted?' active':'');btn.textContent=d.whitelisted?'Listed ✓':'Whitelist';}
+      cells[6].textContent=d.role;cells[6].style.color=roleColor;
+      cells[7].textContent=d.ch;cells[8].textContent=d.rssi;cells[9].textContent=d.cfo;
+      cells[10].innerHTML=bar;
+      cells[11].textContent=d.first_seen||'—';cells[12].textContent=d.last_seen||'—';
+      tr.className=(d.whitelisted?'whitelisted':'')+(sniffSel.has(d.lap)?' selected':'');
+      tr.style.color=color;
+    }
+    const rows=tbody.querySelectorAll('tr');
+    if(rows[i]!==tr)tbody.insertBefore(tr,rows[i]||null);
+  });
+}
+
+// event delegation sniff table
+document.getElementById('tableBody').addEventListener('blur',e=>{
+  if(e.target.classList.contains('text-input'))saveSniffField(e.target);
+},true);
+document.getElementById('tableBody').addEventListener('keydown',e=>{
+  if(e.target.classList.contains('text-input')&&e.key==='Enter')e.target.blur();
+});
+document.getElementById('tableBody').addEventListener('click',e=>{
+  const btn=e.target.closest('.wl-btn');if(btn)toggleWhitelist('sniff',btn);
+});
+
+async function saveSniffField(input){
+  const lap=input.dataset.lap,field=input.dataset.field,value=input.value.trim();
+  if(value===input.dataset.orig)return;
+  await fetch(`/api/device/${lap}`,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({[field]:value})});
+  input.dataset.orig=value;
+}
+
+// ══════════════════════════════════════════════════════════════════
+// SCAN TABLE
+// ══════════════════════════════════════════════════════════════════
+let scanPage=1, lastScanResults=[];
+
+function buildScanRow(d){
+  const xref=d.xref_conflict?`<span class="xref-conflict" title="Sniff UAP=${d.sniff_uap}">⚠ conflict</span>`:
+             d.sniff_packets!=null?`<span style="color:#2ecc71;font-size:.72rem">✓ ${d.sniff_packets} pkts</span>`:
+             `<span style="color:#2a5070;font-size:.72rem">—</span>`;
+  const sel=scanSel.has(d.mac);
+  return`<tr data-id="${escHtml(d.mac)}" class="${d.whitelisted?'whitelisted':''}${sel?' selected':''}">
+    <td><input type="checkbox" ${sel?'checked':''}></td>
+    <td style="font-family:'Share Tech Mono',monospace;font-size:.75rem">${d.mac}</td>
+    <td>${escHtml(d.name||'—')}</td>
+    <td>0x${d.uap}</td>
+    <td>${d.lap}</td>
+    <td><input class="text-input" placeholder="label…" value="${escHtml(d.alias||'')}" data-field="alias" data-mac="${escHtml(d.mac)}" data-orig="${escHtml(d.alias||'')}"></td>
+    <td><input class="text-input" placeholder="bedroom…" value="${escHtml(d.location||'')}" data-field="location" data-mac="${escHtml(d.mac)}" data-orig="${escHtml(d.location||'')}"></td>
+    <td><button class="wl-btn${d.whitelisted?' active':''}" data-mac="${escHtml(d.mac)}" data-wl="${d.whitelisted?1:0}">${d.whitelisted?'Listed ✓':'Whitelist'}</button></td>
+    <td>${d.rssi}</td>
+    <td>${xref}</td>
+    <td>${d.scan_count}</td>
+    <td style="color:#3a6a8a;font-size:.72rem">${d.last_seen||'—'}</td>
+  </tr>`;
+}
+
+function renderScanTable(results){
+  lastScanResults=results;
+  const tbody=document.getElementById('scanBody');
+  tbody.innerHTML=results.map(buildScanRow).join('');
+  tbody.querySelectorAll('tr[data-id]').forEach(tr=>{
+    const mac=tr.dataset.id;
+    tr.querySelector('input[type=checkbox]').addEventListener('change',function(){toggleRowSel('scan',mac,tr);this.checked=scanSel.has(mac);});
+  });
+}
+
+// event delegation scan table
+document.getElementById('scanBody').addEventListener('blur',e=>{
+  if(e.target.classList.contains('text-input'))saveScanField(e.target);
+},true);
+document.getElementById('scanBody').addEventListener('keydown',e=>{
+  if(e.target.classList.contains('text-input')&&e.key==='Enter')e.target.blur();
+});
+document.getElementById('scanBody').addEventListener('click',e=>{
+  const btn=e.target.closest('.wl-btn');if(btn)toggleWhitelist('scan',btn);
+});
+
+async function saveScanField(input){
+  const mac=input.dataset.mac,field=input.dataset.field,value=input.value.trim();
+  if(value===input.dataset.orig)return;
+  await fetch(`/api/scan/result/${encodeURIComponent(mac)}`,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({[field]:value})});
+  input.dataset.orig=value;
+}
+
+async function toggleWhitelist(tbl,btn){
+  const nxt=btn.dataset.wl==='1'?0:1;
+  if(tbl==='sniff'){
+    const lap=btn.dataset.lap;
+    await fetch(`/api/device/${lap}`,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({whitelisted:nxt})});
+  } else {
+    const mac=btn.dataset.mac;
+    await fetch(`/api/scan/result/${encodeURIComponent(mac)}`,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({whitelisted:nxt})});
+  }
+  btn.dataset.wl=nxt;btn.className='wl-btn'+(nxt?' active':'');btn.textContent=nxt?'Listed ✓':'Whitelist';
+  btn.closest('tr')?.classList.toggle('whitelisted',!!nxt);
+}
+
+// ══════════════════════════════════════════════════════════════════
+// PAGER
+// ══════════════════════════════════════════════════════════════════
+function renderPager(pagerId,page,pages,goCb){
+  const el=document.getElementById(pagerId);
+  if(pages<=1){el.innerHTML='';return;}
+  let html=`<button class="pg-btn" onclick="${goCb}(${page-1})" ${page===1?'disabled':''}>‹</button>`;
+  const lo=Math.max(1,page-2),hi=Math.min(pages,page+2);
+  if(lo>1)html+=`<button class="pg-btn" onclick="${goCb}(1)">1</button>${lo>2?'<span style="padding:0 4px;color:#2a5070">…</span>':''}`;
+  for(let p=lo;p<=hi;p++)html+=`<button class="pg-btn${p===page?' active':''}" onclick="${goCb}(${p})">${p}</button>`;
+  if(hi<pages)html+=`${hi<pages-1?'<span style="padding:0 4px;color:#2a5070">…</span>':''}<button class="pg-btn" onclick="${goCb}(${pages})">${pages}</button>`;
+  html+=`<button class="pg-btn" onclick="${goCb}(${page+1})" ${page===pages?'disabled':''}>›</button>`;
+  el.innerHTML=html;
+}
+function goSniffPage(p){sniffPage=p;pollDevices();}
+function goScanPage(p){scanPage=p;pollScan();}
+
+// ══════════════════════════════════════════════════════════════════
+// ALERTS
+// ══════════════════════════════════════════════════════════════════
+let showDismissed=false, alertCount=0;
+
+function toggleDismissed(){
+  showDismissed=!showDismissed;
+  document.getElementById('alertsShowDismissed').classList.toggle('active',showDismissed);
+  document.getElementById('alertsShowDismissed').textContent=showDismissed?'Hide dismissed':'Show dismissed';
+  pollAlerts();
+}
+async function pollAlerts(){
+  const rows=await fetch(`/api/alerts?dismissed=${showDismissed?1:0}`).then(r=>r.json());
+  const list=document.getElementById('alertsList');
+  const empty=document.getElementById('alertsEmpty');
+  if(!rows.length){list.innerHTML='';empty.style.display='block';return;}
+  empty.style.display='none';
+  list.innerHTML=rows.map(a=>`
+    <div class="alert-row ${a.severity}">
+      <div>
+        <span class="alert-badge-tag ${a.severity}">${a.severity}</span>
+        <span class="alert-badge-tag info">${a.source}</span>
+        <span class="alert-msg">${escHtml(a.message)}</span>
+        ${a.lap?`<span style="font-size:.7rem;color:#2a5070;margin-left:8px">LAP:${a.lap}</span>`:''}
+        ${a.mac?`<span style="font-size:.7rem;color:#2a5070;margin-left:8px">MAC:${a.mac}</span>`:''}
+      </div>
+      <div style="display:flex;align-items:center;gap:10px">
+        <span class="alert-meta">${a.ts}</span>
+        ${!a.dismissed?`<button class="btn" onclick="dismissAlert(${a.id})">✓</button>`:'<span style="color:#2a5070;font-size:.7rem">dismissed</span>'}
+      </div>
+    </div>`).join('');
+
+  // Update badge
+  alertCount=rows.filter(a=>!a.dismissed).length;
+  updateAlertBadge();
+}
+async function dismissAlert(id){
+  await fetch(`/api/alerts/${id}/dismiss`,{method:'POST'});pollAlerts();
+}
+async function dismissAll(){
+  await fetch('/api/alerts/dismiss_all',{method:'POST'});pollAlerts();
+}
+function updateAlertBadge(){
+  document.getElementById('alertCount').textContent=alertCount;
+  document.getElementById('alertBadge').classList.toggle('has-alerts',alertCount>0);
+}
+
+// ══════════════════════════════════════════════════════════════════
+// UBERTOOTH CONTROL
+// ══════════════════════════════════════════════════════════════════
+async function ubStart(){
+  await fetch('/api/ubertooth/start',{method:'POST'});
+}
+async function ubStop(){
+  await fetch('/api/ubertooth/stop',{method:'POST'});
+}
+async function ubRestart(){
+  await fetch('/api/ubertooth/stop',{method:'POST'});
+  setTimeout(()=>fetch('/api/ubertooth/start',{method:'POST'}),2000);
+}
+async function saveUbInterval(){
+  const h=parseFloat(document.getElementById('ubRestartInterval').value)||0;
+  await fetch('/api/ubertooth/restart_interval',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({hours:h})});
+  showToast('Saved','Auto-restart interval: '+h+'h','info');
+}
+function updateUbStatus(s){
+  const pill=document.getElementById('ubPill'),lbl=document.getElementById('ubLabel');
+  pill.className='ub-pill '+(s.running?'running':'stopped');
+  lbl.textContent=s.running?('Running'+(s.uptime?' '+fmtUptime(s.uptime):'')):'Stopped';
+  document.getElementById('ubStartBtn').disabled=s.running;
+  document.getElementById('ubStopBtn').disabled=!s.running;
+  document.getElementById('ubRestartBtn').disabled=!s.running;
+  if(s.uptime!=null)document.getElementById('ubUptime').textContent='Uptime: '+fmtUptime(s.uptime)+(s.restarts?' | Restarts: '+s.restarts:'');
+}
+
+// ══════════════════════════════════════════════════════════════════
+// SCAN CONTROL
+// ══════════════════════════════════════════════════════════════════
+async function startScan(){
+  const dur=parseInt(document.getElementById('scanDuration').value)||30;
+  document.getElementById('scanStartBtn').disabled=true;
+  await fetch('/api/scan/start',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({duration:dur})});
+}
+async function saveScanInterval(){
+  const h=parseFloat(document.getElementById('scanInterval').value)||0;
+  await fetch('/api/scan/interval',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({hours:h})});
+  showToast('Saved','Auto-scan interval: '+h+'h','info');
+}
+function updateScanStatus(s){
+  const pill=document.getElementById('scanPill'),lbl=document.getElementById('scanLabel');
+  pill.className='scan-pill'+(s.running?' running':'');
+  lbl.textContent=s.running?('Scanning'+(s.uptime?' '+s.uptime+'s':'')):'Idle';
+  document.getElementById('scanStartBtn').disabled=!!s.running;
+  if(s.last_run)document.getElementById('scanLastRun').textContent='Last: '+s.last_run;
+}
+
+// ══════════════════════════════════════════════════════════════════
+// SENSOR
+// ══════════════════════════════════════════════════════════════════
+async function pollSensor(){
+  try{
+    const s=await fetch('/api/sensor').then(r=>r.json());
+    if(!s.name)return;
+    document.getElementById('sensorName').textContent=s.name;
+    const dot=document.getElementById('gpsDot'),st=document.getElementById('gpsStatus'),ts=document.getElementById('gpsTs');
+    if(s.gps_fix){dot.className='gps-dot fix';st.textContent=`${s.gps_lat?.toFixed(5)}, ${s.gps_lon?.toFixed(5)}`;ts.textContent='GPS fix  '+(s.gps_ts||'');}
+    else if(s.gps_ts){dot.className='gps-dot no-fix';st.textContent='No fix';ts.textContent='Last  '+s.gps_ts;}
+    else{dot.className='gps-dot off';st.textContent='GPS disabled';ts.textContent='';}
+    const lat=s.gps_fix?s.gps_lat:s.manual_lat,lon=s.gps_fix?s.gps_lon:s.manual_lon,src=s.gps_fix?'(GPS)':'(manual)';
+    if(lat!=null&&lon!=null){
+      document.getElementById('activeLat').textContent=`${lat.toFixed(6)}° N  ${src}`;
+      document.getElementById('activeLon').textContent=`${lon.toFixed(6)}° E`;
+      const lnk=document.getElementById('mapLink');lnk.href=`https://www.openstreetmap.org/?mlat=${lat}&mlon=${lon}&zoom=16`;lnk.style.display='inline-flex';
+    }else{document.getElementById('activeLat').textContent='—';document.getElementById('activeLon').textContent='Not set';document.getElementById('mapLink').style.display='none';}
+    const ml=document.getElementById('manLat'),mlo=document.getElementById('manLon');
+    if(document.activeElement!==ml&&s.manual_lat!=null)ml.value=s.manual_lat;
+    if(document.activeElement!==mlo&&s.manual_lon!=null)mlo.value=s.manual_lon;
+    // Fill interval inputs
+    if(document.activeElement!==document.getElementById('ubRestartInterval'))
+      document.getElementById('ubRestartInterval').value=s.ubertooth_restart_hours||0;
+    if(document.activeElement!==document.getElementById('scanInterval'))
+      document.getElementById('scanInterval').value=s.scan_interval_hours||0;
+  }catch(e){}
+}
+async function saveManualCoords(){
+  const lat=document.getElementById('manLat').value.trim(),lon=document.getElementById('manLon').value.trim();
+  await fetch('/api/sensor',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({manual_lat:lat!==''?parseFloat(lat):null,manual_lon:lon!==''?parseFloat(lon):null})});
+  const btn=document.getElementById('saveCoordBtn');btn.textContent='Saved ✓';btn.classList.add('active');
+  setTimeout(()=>{btn.textContent='Save';btn.classList.remove('active');},2000);
+  pollSensor();
+}
+
+
+// ══════════════════════════════════════════════════════════════════
+// BEHAVIOR TAB
+// ══════════════════════════════════════════════════════════════════
+
+let _timelineChart = null, _timelineLap = null;
+let _heatmapChart  = null, _heatmapLap  = null;
+let _behaviorShowDismissed = false;
+
+const DETECTOR_LABELS = {
+    night_burst:       '🌙 Night burst',
+    new_device_night:  '👻 New at night',
+    spike:             '⚡ Spike',
+    periodic:          '🔁 Periodic',
+    high_hop:          '📡 High hop',
+};
+
+// ── Summary table ─────────────────────────────────────────────────
+let behaviorPage = 1, behaviorQuery = '', _behaviorSearchTimer = null;
+const BEHAVIOR_PER_PAGE = 25;
+
+function onBehaviorSearch(input) {
+    const q = input.value.trim();
+    document.getElementById('behaviorSearchClear').classList.toggle('visible', q.length > 0);
+    clearTimeout(_behaviorSearchTimer);
+    _behaviorSearchTimer = setTimeout(() => {
+        behaviorQuery = q; behaviorPage = 1; loadBehaviorSummary();
+    }, 280);
+}
+function clearBehaviorSearch() {
+    document.getElementById('behaviorSearch').value = '';
+    document.getElementById('behaviorSearchClear').classList.remove('visible');
+    behaviorQuery = ''; behaviorPage = 1; loadBehaviorSummary();
+}
+function goBehaviorPage(p) { behaviorPage = p; loadBehaviorSummary(); }
+
+function _fmtSpan(seconds) {
+    if (seconds == null || isNaN(seconds)) return '—';
+    const s = Math.round(seconds);
+    if (s < 60)   return s + 's';
+    if (s < 3600) return Math.floor(s/60) + 'm ' + (s%60) + 's';
+    return Math.floor(s/3600) + 'h ' + Math.floor((s%3600)/60) + 'm';
+}
+
+async function loadBehaviorSummary() {
+    const hours     = parseInt(document.getElementById('behaviorHours').value)    || 24;
+    const minBlocks = parseInt(document.getElementById('behaviorMinBlocks').value) || 3;
+    const minPkts   = parseInt(document.getElementById('behaviorMinPkts').value)   || 15;
+    const minSpan   = parseInt(document.getElementById('behaviorMinSpan').value)   ?? 25;
+    const url = `/api/behavior/summary?hours=${hours}`
+              + `&min_blocks=${minBlocks}&min_packets=${minPkts}&min_span=${minSpan}`
+              + `&page=${behaviorPage}&per_page=${BEHAVIOR_PER_PAGE}`
+              + `&q=${encodeURIComponent(behaviorQuery)}`;
+    const resp  = await fetch(url).then(r=>r.json());
+    const rows  = resp.summary || [];
+    const tbody = document.getElementById('behaviorBody');
+
+    if (!rows.length) {
+        tbody.innerHTML = '<tr><td colspan="10" style="color:#2a5070;text-align:center;padding:20px">'
+            + (behaviorQuery ? 'No results for search' : 'No activity data yet — blocks accumulate every 10s')
+            + '</td></tr>';
+        document.getElementById('behaviorInfo').textContent = '0 devices';
+        document.getElementById('behaviorPager').innerHTML = '';
+        return;
+    }
+
+    tbody.innerHTML = rows.map(d => {
+        const color    = getLapColor(d.lap);
+        const evBadge  = d.event_count
+            ? `<span class="event-count-badge" onclick="filterBehaviorEvents('${d.lap}')" title="Show events">⚠ ${d.event_count}</span>`
+            : `<span class="event-count-badge zero">—</span>`;
+        const span_s   = d.last_active && d.first_active
+            ? (d.last_active - d.first_active) : null;
+        return `<tr style="color:${color}">
+            <td>${d.lap}</td>
+            <td>0x${d.uap}</td>
+            <td style="color:#c8d8e8">${escHtml(d.alias||'')}</td>
+            <td>${d.blocks}</td>
+            <td>${(d.total_packets||0).toLocaleString()}</td>
+            <td>${d.rssi_avg != null ? d.rssi_avg.toFixed(1) : '—'}</td>
+            <td style="color:#3a5a7a;font-size:.75rem">${_fmtSpan(d.span_seconds)}</td>
+            <td style="color:#3a6a8a;font-size:.72rem">${d.last_active ? new Date(d.last_active*1000).toLocaleString() : '—'}</td>
+            <td>${evBadge}</td>
+            <td style="white-space:nowrap">
+                <button class="btn" style="font-size:.65rem;padding:2px 7px"
+                    onclick="openTimeline('${d.lap}')">Timeline</button>
+                <button class="btn" style="font-size:.65rem;padding:2px 7px"
+                    onclick="openHeatmap('${d.lap}')">Heatmap</button>
+            </td>
+        </tr>`;
+    }).join('');
+
+    const s = (behaviorPage-1)*BEHAVIOR_PER_PAGE + 1;
+    const e = Math.min(behaviorPage*BEHAVIOR_PER_PAGE, resp.total);
+    document.getElementById('behaviorInfo').textContent =
+        `${s}–${e} of ${resp.total} devices`;
+    renderPager('behaviorPager', resp.page, resp.pages, 'goBehaviorPage');
+}
+
+// ── Timeline chart ────────────────────────────────────────────────
+async function openTimeline(lap) {
+    _timelineLap = lap;
+    document.getElementById('timelineSection').style.display = 'block';
+    document.getElementById('timelineLap').textContent = lap;
+    await _drawTimeline(lap, parseInt(document.getElementById('timelineHours').value)||24);
+    document.getElementById('timelineSection').scrollIntoView({behavior:'smooth'});
+}
+
+async function reloadTimeline() {
+    if (_timelineLap) await _drawTimeline(_timelineLap,
+        parseInt(document.getElementById('timelineHours').value)||24);
+}
+
+function closeTimeline() {
+    document.getElementById('timelineSection').style.display = 'none';
+    if (_timelineChart) { _timelineChart.destroy(); _timelineChart = null; }
+}
+
+async function _drawTimeline(lap, hours) {
+    const blocks = await fetch(`/api/behavior/timeline?lap=${lap}&hours=${hours}`).then(r=>r.json());
+    const labels  = blocks.map(b => new Date(b.ts_start * 1000).toLocaleTimeString());
+    const packets = blocks.map(b => b.packets);
+    const rssi    = blocks.map(b => b.rssi_avg);
+    const chs     = blocks.map(b => b.ch_count);
+
+    if (_timelineChart) _timelineChart.destroy();
+    const ctx = document.getElementById('timelineChart').getContext('2d');
+    _timelineChart = new Chart(ctx, {
+        data: {
+            labels,
+            datasets: [
+                {
+                    type: 'bar', label: 'Packets / block',
+                    data: packets, yAxisID: 'y',
+                    backgroundColor: 'rgba(0,180,216,0.5)',
+                    borderColor: 'rgba(0,180,216,0.9)', borderWidth: 1,
+                },
+                {
+                    type: 'line', label: 'Avg RSSI (dBm)',
+                    data: rssi, yAxisID: 'y2',
+                    borderColor: '#ffaa00', backgroundColor: 'transparent',
+                    borderWidth: 1.5, pointRadius: 0, tension: 0.3,
+                },
+                {
+                    type: 'line', label: 'Channels',
+                    data: chs, yAxisID: 'y3',
+                    borderColor: '#2ecc71', backgroundColor: 'transparent',
+                    borderWidth: 1.2, pointRadius: 0, tension: 0.3, borderDash: [4,3],
+                },
+            ]
+        },
+        options: {
+            responsive: true, animation: false,
+            interaction: { mode: 'index', intersect: false },
+            plugins: {
+                legend: { labels: { color: '#8ab4d8', font: { size: 11 } } },
+                zoom: {
+                    pan: { enabled: true, mode: 'x' },
+                    zoom: { wheel: { enabled: true }, pinch: { enabled: true }, mode: 'x' },
+                },
+            },
+            scales: {
+                x: { ticks: { color: '#4a6a8a', maxTicksLimit: 12, font:{size:10} },
+                     grid: { color: '#111c2c' } },
+                y:  { position: 'left',  title: { display:true, text:'Packets', color:'#00b4d8' },
+                      ticks: { color:'#4a8ab0' }, grid: { color:'#111c2c' } },
+                y2: { position: 'right', title: { display:true, text:'RSSI', color:'#ffaa00' },
+                      ticks: { color:'#8a7040' }, grid: { display:false } },
+                y3: { position: 'right', title: { display:true, text:'Channels', color:'#2ecc71' },
+                      ticks: { color:'#3a7a5a' }, grid: { display:false },
+                      offset: true },
+            },
+        }
+    });
+}
+
+// ── Heatmap ───────────────────────────────────────────────────────
+const DOW_LABELS = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+
+async function openHeatmap(lap) {
+    _heatmapLap = lap;
+    document.getElementById('heatmapSection').style.display = 'block';
+    document.getElementById('heatmapLap').textContent = lap;
+    await _drawHeatmap(lap, 7);
+    document.getElementById('heatmapSection').scrollIntoView({behavior:'smooth'});
+}
+
+function closeHeatmap() {
+    document.getElementById('heatmapSection').style.display = 'none';
+    if (_heatmapChart) { _heatmapChart.destroy(); _heatmapChart = null; }
+}
+
+async function _drawHeatmap(lap, days) {
+    const data = await fetch(`/api/behavior/heatmap?lap=${lap}&days=${days}`).then(r=>r.json());
+    // Build 7×24 matrix
+    const matrix = {};
+    let maxVal = 1;
+    data.forEach(r => {
+        const key = `${r.dow}_${r.hour}`;
+        matrix[key] = (matrix[key] || 0) + r.pkts;
+        maxVal = Math.max(maxVal, matrix[key]);
+    });
+
+    // Represent as scatter with sized/colored bubbles via Chart.js
+    const points = [];
+    for (let d = 0; d < 7; d++) {
+        for (let h = 0; h < 24; h++) {
+            const v = matrix[`${d}_${h}`] || 0;
+            points.push({ x: h, y: d, v, r: Math.max(2, (v / maxVal) * 14) });
+        }
+    }
+
+    if (_heatmapChart) _heatmapChart.destroy();
+    const ctx = document.getElementById('heatmapChart').getContext('2d');
+    _heatmapChart = new Chart(ctx, {
+        type: 'bubble',
+        data: {
+            datasets: [{
+                label: 'Packets',
+                data: points,
+                backgroundColor: points.map(p => {
+                    const h = p.x;
+                    // Night hours: purple, day: cyan
+                    const isNight = h < 6 || h >= 22;
+                    const alpha = 0.15 + 0.75 * (p.v / maxVal);
+                    return isNight
+                        ? `rgba(155,89,182,${alpha})`
+                        : `rgba(0,180,216,${alpha})`;
+                }),
+                borderColor: 'transparent',
+            }]
+        },
+        options: {
+            responsive: true, animation: false,
+            plugins: {
+                legend: { display: false },
+                tooltip: {
+                    callbacks: {
+                        label: ctx => {
+                            const p = ctx.raw;
+                            return `${DOW_LABELS[p.y]} ${String(p.x).padStart(2,'0')}:00 — ${p.v} pkts`;
+                        }
+                    }
+                }
+            },
+            scales: {
+                x: { min:-0.5, max:23.5, title:{display:true,text:'Hour of day',color:'#4a8ab0'},
+                     ticks:{color:'#4a6a8a',stepSize:2}, grid:{color:'#111c2c'} },
+                y: { min:-0.5, max:6.5,
+                     ticks:{ color:'#4a6a8a', callback: v => DOW_LABELS[v] ?? '' },
+                     grid:{color:'#111c2c'} },
+            }
+        }
+    });
+}
+
+// ── Behavioral events ─────────────────────────────────────────────
+let _behaviorLapFilter = null;
+
+function filterBehaviorEvents(lap) {
+    _behaviorLapFilter = lap;
+    switchTab('behavior');
+    loadBehaviorEvents();
+    document.getElementById('behaviorEventsList').scrollIntoView({behavior:'smooth'});
+}
+
+function toggleBehaviorDismissed() {
+    _behaviorShowDismissed = !_behaviorShowDismissed;
+    const btn = document.getElementById('behaviorDismissToggle');
+    btn.textContent = _behaviorShowDismissed ? 'Hide dismissed' : 'Show dismissed';
+    btn.classList.toggle('active', _behaviorShowDismissed);
+    loadBehaviorEvents();
+}
+
+async function loadBehaviorEvents() {
+    let url = `/api/behavior/events?dismissed=${_behaviorShowDismissed?1:0}`;
+    if (_behaviorLapFilter) url += `&lap=${_behaviorLapFilter}`;
+    const rows = await fetch(url).then(r=>r.json());
+    const list  = document.getElementById('behaviorEventsList');
+    const empty = document.getElementById('behaviorEventsEmpty');
+    if (!rows.length) { list.innerHTML=''; empty.style.display='block'; return; }
+    empty.style.display = 'none';
+    list.innerHTML = rows.map(e => {
+        let ev = {};
+        try { ev = JSON.parse(e.evidence||'{}'); } catch(_){}
+        const detLabel = DETECTOR_LABELS[e.detector] || e.detector;
+        const evStr = Object.entries(ev).map(([k,v])=>`${k}: ${v}`).join(' · ');
+        return `<div class="alert-row ${e.severity}">
+            <div>
+                <span class="det-badge ${e.detector}">${detLabel}</span>
+                <span class="alert-badge-tag ${e.severity}">${e.severity}</span>
+                <span class="alert-msg"> ${escHtml(e.message)}</span>
+                ${evStr ? `<div style="font-family:'Share Tech Mono',monospace;font-size:.68rem;color:#2a5070;margin-top:3px">${escHtml(evStr)}</div>` : ''}
+            </div>
+            <div style="display:flex;align-items:center;gap:8px;flex-shrink:0">
+                <span class="alert-meta">${e.ts}</span>
+                ${!e.dismissed
+                    ? `<button class="btn" onclick="dismissBehaviorEvent(${e.id})">✓</button>
+                       <button class="btn" style="font-size:.65rem" onclick="openTimeline('${e.lap}');switchTab('behavior')">📈</button>`
+                    : '<span style="color:#2a5070;font-size:.7rem">dismissed</span>'}
+            </div>
+        </div>`;
+    }).join('');
+}
+
+async function dismissBehaviorEvent(id) {
+    await fetch(`/api/behavior/events/${id}/dismiss`, {method:'POST'});
+    loadBehaviorEvents();
+}
+
+async function dismissAllBehavior() {
+    const rows = await fetch('/api/behavior/events?dismissed=0').then(r=>r.json());
+    await Promise.all(rows.map(e => fetch(`/api/behavior/events/${e.id}/dismiss`,{method:'POST'})));
+    loadBehaviorEvents();
+}
+
+
+// ══════════════════════════════════════════════════════════════════
+// SEARCH
+// ══════════════════════════════════════════════════════════════════
+let sniffQuery = '', scanQuery = '';
+let _sniffSearchTimer = null, _scanSearchTimer = null;
+
+function onSniffSearch(input){
+  const q = input.value.trim();
+  document.getElementById('sniffSearchClear').classList.toggle('visible', q.length > 0);
+  clearTimeout(_sniffSearchTimer);
+  _sniffSearchTimer = setTimeout(() => {
+    sniffQuery = q;
+    sniffPage  = 1;
+    pollDevices();
+  }, 280);  // debounce 280ms
+}
+
+function onScanSearch(input){
+  const q = input.value.trim();
+  document.getElementById('scanSearchClear').classList.toggle('visible', q.length > 0);
+  clearTimeout(_scanSearchTimer);
+  _scanSearchTimer = setTimeout(() => {
+    scanQuery = q;
+    scanPage  = 1;
+    pollScan();
+  }, 280);
+}
+
+function clearSearch(tbl){
+  if(tbl === 'sniff'){
+    document.getElementById('sniffSearch').value = '';
+    document.getElementById('sniffSearchClear').classList.remove('visible');
+    sniffQuery = ''; sniffPage = 1; pollDevices();
+  } else {
+    document.getElementById('scanSearch').value = '';
+    document.getElementById('scanSearchClear').classList.remove('visible');
+    scanQuery = ''; scanPage = 1; pollScan();
+  }
+}
+
+// ══════════════════════════════════════════════════════════════════
+// POLLING
+// ══════════════════════════════════════════════════════════════════
+const PER_PAGE=25;
+
+async function pollDevices(){
+  try{
+    const url=`/api/devices?page=${sniffPage}&per_page=${PER_PAGE}&show_all=${sniffShowAll?1:0}&q=${encodeURIComponent(sniffQuery)}`;
+    const resp=await fetch(url).then(r=>r.json());
+    const devs=resp.devices;
+    const cutoff=Date.now()-30000;
+    overlayDevices=devs.filter(d=>d.last_seen&&new Date(d.last_seen).getTime()>=cutoff);
+    drawOverlay();patchTable(devs);
+    const s=(sniffPage-1)*PER_PAGE+1,e=Math.min(sniffPage*PER_PAGE,resp.total);
+    document.getElementById('sniffInfo').textContent=`${s}–${e} of ${resp.total} devices`+(sniffShowAll?'':'  (filtered)');
+    renderPager('sniffPager',resp.page,resp.pages,'goSniffPage');
+    document.getElementById('lastUpdate').textContent='updated '+new Date().toLocaleTimeString();
+  }catch(e){console.warn(e);}
+}
+
+async function pollChannels(){
+  try{
+    const rows=await fetch('/api/channel_events').then(r=>r.json());
+    if(prevCounts===null){prevCounts={};rows.forEach(r=>{prevCounts[r.ch]=r.count;});}
+    else{
+      const active=new Map();
+      rows.forEach(r=>{const p=prevCounts[r.ch]??r.count;if(r.count>p)active.set(r.ch,r.rssi);prevCounts[r.ch]=r.count;});
+      pushRow(active);
+    }
+  }catch(e){}
+}
+
+async function pollScan(){
+  try{
+    const resp=await fetch(`/api/scan/results?page=${scanPage}&per_page=${PER_PAGE}&q=${encodeURIComponent(scanQuery)}`).then(r=>r.json());
+    renderScanTable(resp.results);
+    const s=(scanPage-1)*PER_PAGE+1,e=Math.min(scanPage*PER_PAGE,resp.total);
+    document.getElementById('scanInfo').textContent=`${s}–${e} of ${resp.total}`;
+    renderPager('scanPager',resp.page,resp.pages,'goScanPage');
+  }catch(e){}
+}
+
+async function pollUbStatus(){
+  try{const s=await fetch('/api/ubertooth/status').then(r=>r.json());updateUbStatus(s);}catch(e){}
+}
+async function pollScanStatus(){
+  try{const s=await fetch('/api/scan/status').then(r=>r.json());updateScanStatus(s);}catch(e){}
+}
+
+// ══════════════════════════════════════════════════════════════════
+// SOCKET
+// ══════════════════════════════════════════════════════════════════
+const socket=io();
+socket.on('ubertooth_status', updateUbStatus);
+socket.on('scan_status',      updateScanStatus);
+socket.on('scan_complete', d=>{
+  showToast('Scan complete',`Found ${d.count} devices at ${d.ts}`,'info');
+  pollScan();pollAlerts();
+});
+socket.on('new_alert', a=>{
+  alertCount++;updateAlertBadge();
+  showToast(
+    a.severity==='critical'?'⚠ Critical Alert':'⚠ Alert',
+    escHtml(a.message)+(a.lap?` <span style="color:#888">[LAP:${a.lap}]</span>`:'')+
+    (a.mac?` <span style="color:#888">[MAC:${a.mac}]</span>`:''),
+    a.severity
+  );
+});
+socket.on('behavioral_event', ev => {
+  // Refresh behavior tab if open
+  const active = document.querySelector('.tab.active');
+  if (active && active.dataset.tab === 'behavior') {
+    loadBehaviorSummary(); loadBehaviorEvents();
+  }
+  // Show toast for high-severity events
+  if (ev.severity === 'critical' || ev.severity === 'warning') {
+    const label = {'night_burst':'🌙','new_device_night':'👻','spike':'⚡','periodic':'🔁','high_hop':'📡'}[ev.detector] || '⚠';
+    showToast(label+' '+ev.detector, escHtml(ev.message), ev.severity);
+  }
+});
+
+socket.on('uap_conflict', data=>{
+  showToast('⚠ UAP Conflict',
+    `LAP <b>${data.lap}</b><br>DB: <b>${data.uap_prev}</b> → Live: <b style="color:#e74c3c">${data.uap_new}</b>`);
+});
+
+// ══════════════════════════════════════════════════════════════════
+// INIT
+// ══════════════════════════════════════════════════════════════════
+resizeCanvases();
+pollDevices();pollChannels();pollScan();pollSensor();pollUbStatus();pollScanStatus();pollAlerts();
+
+setInterval(pollDevices,   1000);
+setInterval(pollChannels,   250);
+setInterval(pollScan,      5000);
+setInterval(pollSensor,    5000);
+setInterval(pollUbStatus,  2000);
+setInterval(pollScanStatus,2000);
+setInterval(pollAlerts,   15000);
+// Pre-load behavior summary on startup
+setTimeout(() => { loadBehaviorSummary(); loadBehaviorEvents(); }, 2000);
+</script>
+</body>
+</html>
