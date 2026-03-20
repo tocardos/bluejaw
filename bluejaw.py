@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 import subprocess
 import re
 import threading
@@ -663,7 +664,7 @@ def api_l2ping_stream(token):
         yield f"data: Pinging {mac} ({count} packets)...\n\n"
         try:
             proc = subprocess.Popen(
-                ['l2ping', '-c', count, mac],
+                ['l2ping', '-i', config.HCI_DEVICE, '-c', count, mac],
                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                 text=True, bufsize=1)
             for line in iter(proc.stdout.readline, ''):
@@ -673,7 +674,7 @@ def api_l2ping_stream(token):
             proc.wait()
             yield "data: [done]\n\n"
         except FileNotFoundError:
-            yield "data: [error] l2ping not found — run: sudo setcap cap_net_raw+eip $(which l2ping)\n\n"
+            yield f"data: [error] l2ping not found on {config.HCI_DEVICE} — run: sudo setcap cap_net_raw+eip $(which l2ping)\n\n"
         except Exception as e:
             yield f"data: [error] {e}\n\n"
 

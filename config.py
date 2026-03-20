@@ -26,7 +26,7 @@ SCAN_INTERVAL_HOURS = 2
 SCAN_DURATION_SEC   = 30
 
 # HCI device for scanning (e.g. "hci0")
-HCI_DEVICE = "hci0"
+HCI_DEVICE = "hci1"
 
 # ── Behavioral analysis noise gate ───────────────────────────────────────────
 # LAPs below ALL three thresholds are silently ignored by every detector

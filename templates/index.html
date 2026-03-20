@@ -1,16 +1,26 @@
 <!DOCTYPE html>
 <html>
 <head>
-<title>Ubertooth Monitor</title>
+<title>Bluejaw Monitor</title>
+<!--
 <script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.0.1/socket.io.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.0/chart.umd.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/chartjs-plugin-zoom/1.2.1/chartjs-plugin-zoom.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/hammerjs/2.0.8/hammer.min.js"></script>
+-->
+<script src="/static/js/socket.io.js"></script>
+<script src="/static/js/chart.umd.min.js"></script>
+<script src="/static/js/chartjs-plugin-zoom.min.js"></script>
+<script src="/static/js/hammer.min.js"></script>
 <style>
+  <!--
 @import url('https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Exo+2:wght@300;400;600&display=swap');
 *{box-sizing:border-box}
 body{font-family:'Exo 2',sans-serif;background:#0a0e17;color:#c8d8e8;margin:0;padding:0}
-
+-->
+body {
+    font-family: monospace, sans-serif;
+}
 /* ── TOP BAR ── */
 .topbar{
   display:flex;align-items:center;justify-content:space-between;
@@ -273,7 +283,7 @@ tr.selected{background:rgba(0,180,216,.07)!important;outline:1px solid rgba(0,18
 
 <!-- TOP BAR -->
 <div class="topbar">
-  <span class="topbar-title">⬡ Ubertooth Monitor</span>
+  <span class="topbar-title">⬡ BlueJaw Monitor</span>
   <div class="topbar-controls">
     <div id="ubPill" class="ub-pill stopped">
       <div class="ub-dot"></div>
