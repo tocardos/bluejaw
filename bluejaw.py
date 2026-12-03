@@ -844,4 +844,4 @@ if __name__ == '__main__':
     threading.Thread(target=analyzer.behavior_analyzer, daemon=True).start()
     # Auto-start ubertooth on launch
     ubertooth_start()
-    socketio.run(app, host=config.HOST, port=config.PORT)
+    socketio.run(app, host=config.HOST, port=config.PORT, allow_unsafe_werkzeug=True )
