@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 import subprocess
 import re
 import threading
@@ -307,45 +306,33 @@ def _run_scan(duration=None):
     found = {}  # mac → {name, rssi}
 
     try:
-        # Use bluetoothctl scan with timeout
+        # Use hcitool scan — scoped to HCI_DEVICE only, does not affect other adapters.
+        # hcitool scan finds BR/EDR (classic BT) devices — exactly what ubertooth sniffs.
+        # Run with timeout via 'timeout' command so the scan stops after duration seconds.
         proc = subprocess.Popen(
-            ['bluetoothctl'], stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+            ['timeout', str(duration + 2),
+             'hcitool', '-i', config.HCI_DEVICE, 'scan', '--flush', '--info'],
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
 
-        def _feed():
-            time.sleep(0.5)
-            proc.stdin.write("scan bredr\n"); proc.stdin.flush()
-            time.sleep(duration)
-            proc.stdin.write("scan off\n"); proc.stdin.flush()
-            time.sleep(1)
-            proc.stdin.write("quit\n");    proc.stdin.flush()
-
-        feeder = threading.Thread(target=_feed, daemon=True)
-        feeder.start()
-
-        # Compile patterns — strip ANSI escape codes first (bluetoothctl uses colour)
-        _ansi_re = re.compile(r'\x1b\[[0-9;]*[mGKHF]')
-        dev_re   = re.compile(r'\[NEW\]\s+Device\s+([0-9A-Fa-f:]{17})\s+(.*)')
-        rssi_re  = re.compile(r'RSSI[:\s]+(-?\d+)')
+        # hcitool scan --info output format:
+        #   BD Address:\tAA:BB:CC:DD:EE:FF [mode 1, clkoffset 0x1ae8]
+        #   Device name:\tSomeName   (line absent when device has no name)
+        addr_re = re.compile(r'^BD Address:\s+([0-9A-Fa-f:]{17})')
+        name_re = re.compile(r'^Device name:\s+(.*)')
         last_mac = None
 
-        for line in iter(proc.stdout.readline, ""):
-            line = _ansi_re.sub('', line).strip()   # strip colour codes
-            m = dev_re.search(line)
+        for line in iter(proc.stdout.readline, ''):
+            line = line.rstrip()
+            m = addr_re.match(line)
             if m:
                 last_mac = m.group(1).upper()
-                # Drop duplicate dash-form address bluetoothctl appends when no name is known
-                raw_name = m.group(2).strip()
-                # If the 'name' is just the MAC in dash form (XX-XX-…), treat as unnamed
-                name = '' if re.fullmatch(r'[0-9A-Fa-f]{2}(-[0-9A-Fa-f]{2}){5}', raw_name) else raw_name
                 if last_mac not in found:
-                    found[last_mac] = {'name': name, 'rssi': -100}
-            r = rssi_re.search(line)
-            if r and last_mac:
-                found[last_mac]['rssi'] = int(r.group(1))
+                    found[last_mac] = {'name': '', 'rssi': -100}
+            n = name_re.match(line)
+            if n and last_mac:
+                found[last_mac]['name'] = n.group(1).strip()
 
-        proc.wait(timeout=5)
-        feeder.join(timeout=2)
+        proc.wait(timeout=duration + 5)
 
         # Persist results & cross-reference
         with get_db() as db:
@@ -844,4 +831,4 @@ if __name__ == '__main__':
     threading.Thread(target=analyzer.behavior_analyzer, daemon=True).start()
     # Auto-start ubertooth on launch
     ubertooth_start()
-    socketio.run(app, host=config.HOST, port=config.PORT, allow_unsafe_werkzeug=True )
+    socketio.run(app, host=config.HOST, port=config.PORT, allow_unsafe_werkzeug=True)
